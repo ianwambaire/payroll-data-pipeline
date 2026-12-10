@@ -6,8 +6,8 @@ rules, not a statement of current Kenyan tax law.
 
 ## Current milestone
 
-Implemented: monthly PAYE calculator, CSV cleaning and classification, and automated
-tests. Database storage, API endpoints, and gateway submission are not implemented yet.
+Implemented: monthly PAYE calculator, CSV cleaning and classification, SQLite storage,
+safe reruns, and automated tests. API endpoints and gateway submission are not implemented yet.
 
 ## Run the tests
 
@@ -79,6 +79,55 @@ insertion counts. Four conflict rows represent two PIN/month groups.
 - Tests exercise normalization, all-row conflict handling, duplicate logging,
   malformed inputs, source preservation, and exact sample counts and issue lines.
 
+## Run and store the pipeline
+
+```bash
+python3 -m payroll.pipeline payroll_sample.csv --database payroll.sqlite3
+```
+
+The command prints the persisted run counts and exceptions. It creates the database
+if needed. Run it again with the same database to verify rerun behavior:
+
+| Count | First run | Second run |
+| --- | ---: | ---: |
+| Rows read | 64 | 64 |
+| Loaded (new records inserted) | 47 | 0 |
+| Already present (same salary) | 0 | 47 |
+| Rejected | 11 | 11 |
+| Duplicates dropped within file | 2 | 2 |
+| Conflicting rows | 4 | 4 |
+
+Every run gets a new ID. Counts reconcile as `rows_read = loaded + already_present
++ rejected + duplicates_dropped + conflicts`. The database still contains just 47
+payroll records after two sample runs. Database files are ignored by Git.
+
+## Storage decisions and assumptions
+
+- `runs` records the filename, UTC creation time, and number of records read.
+- `run_rows` stores every source row, starting line, original values, outcome,
+  reasons, and a payroll-record reference where available. Historical outcomes
+  describe what happened during that run and are not rewritten by later imports.
+- `payroll_records` stores normalized metadata and calculated deductions/PAYE.
+  A database unique constraint on `(kra_pin, period)` prevents duplicate records.
+  Money is stored as TEXT and returned as decimal strings, avoiding SQLite floating
+  point conversion. Comparisons convert salary strings back to `Decimal`.
+- Each run is one transaction. `BEGIN IMMEDIATE` serializes competing writers
+  before checking existing salaries. Any calculation or database failure rolls back
+  the whole run, including audit rows and changes to existing conflict flags.
+  Malformed CSV fails before any run is written; failed attempts are not persisted.
+- A repeat with the same salary is `already_present`, not a new load. Stored
+  metadata and calculations are preserved; reruns do not apply revised tax rules.
+- Cross-file salary differences never overwrite a stored salary. All incoming
+  rows in that group become conflicts, and the older stored record is flagged
+  `conflict`, preserving its original run/line and amounts for review. A conflict
+  found within a later file also flags an older record with the same PIN/month.
+- Employee summaries include only records with status `ready`. Unresolved conflicts
+  stay blocked even if the original salary is uploaded again. Resolving conflicts
+  is a manual review task; no resolution endpoint exists in this milestone.
+- Connections are short lived, foreign keys are enabled, and runtime values use
+  SQL parameters. SQLite is sufficient for this small single-service assessment;
+  schema migrations and larger-scale concurrency are future work.
+
 ## Calculation decisions
 
 - `payroll/tax_rules.py` contains the assessment rates, caps, relief, and band widths.
@@ -95,16 +144,15 @@ insertion counts. Four conflict rows represent two PIN/month groups.
 
 ## Planned implementation
 
-1. Store runs and payroll records in SQLite with safe reruns.
-2. Expose run, exception, and employee summary endpoints using FastAPI.
-3. Persist batches, keys, receipts, and per-record gateway rejections; retry transient
+1. Expose run, exception, and employee summary endpoints using FastAPI.
+2. Persist batches, keys, receipts, and per-record gateway rejections; retry transient
    failures with a bounded policy and respect `Retry-After`.
-4. Save the counts and exceptions from a complete sample run and document exact steps.
+3. Save the counts and exceptions from a complete sample run and document exact steps.
 
 ## How I worked
 
 I used Codex to review the assignment, propose the structure, and help implement
-the calculator, CSV cleaner, and tests. The assessment PDFs and supplied mock gateway define
+the calculator, CSV cleaner, SQLite storage, and tests. The assessment PDFs and supplied mock gateway define
 the requirements. This note will be updated as the implementation progresses.
 
 ## With more time

@@ -42,6 +42,7 @@ class CleanRow:
 class RowIssue:
     source: SourceRow
     reasons: tuple[str, ...]
+    duplicate_of_line: int | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ class CleaningResult:
     rejected: tuple[RowIssue, ...]
     duplicates: tuple[RowIssue, ...]
     conflicts: tuple[RowIssue, ...]
+    conflict_keys: tuple[tuple[str, str], ...] = ()
 
     @property
     def counts(self) -> dict[str, int]:
@@ -153,9 +155,10 @@ def clean_csv(stream: TextIO) -> CleaningResult:
     except csv.Error as error:
         raise ValueError(f"Invalid CSV near physical line {reader.line_num}: {error}") from error
 
-    clean, duplicates, conflicts = [], [], []
+    clean, duplicates, conflicts, conflict_keys = [], [], [], []
     for (pin, period), rows in groups.items():
         if len({row.gross_salary for row in rows}) > 1:
+            conflict_keys.append((pin, period))
             lines = ", ".join(str(row.source.line_number) for row in rows)
             reason = f"conflicting gross salaries for {pin} / {period}; review lines {lines}"
             conflicts.extend(RowIssue(row.source, (reason,)) for row in rows)
@@ -163,9 +166,10 @@ def clean_csv(stream: TextIO) -> CleaningResult:
             clean.append(rows[0])
             duplicates.extend(RowIssue(row.source, (
                 f"duplicate PIN and period with identical salary; kept line {rows[0].source.line_number}",
-            )) for row in rows[1:])
+            ), duplicate_of_line=rows[0].source.line_number) for row in rows[1:])
     return CleaningResult(rows_read, tuple(clean), tuple(rejected), tuple(duplicates),
-                          tuple(sorted(conflicts, key=lambda issue: issue.source.line_number)))
+                          tuple(sorted(conflicts, key=lambda issue: issue.source.line_number)),
+                          tuple(conflict_keys))
 
 
 def main() -> None:
