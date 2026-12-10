@@ -6,8 +6,8 @@ rules, not a statement of current Kenyan tax law.
 
 ## Current milestone
 
-Implemented: monthly PAYE calculator and automated tests. CSV processing, database
-storage, API endpoints, and gateway submission are planned and not implemented yet.
+Implemented: monthly PAYE calculator, CSV cleaning and classification, and automated
+tests. Database storage, API endpoints, and gateway submission are not implemented yet.
 
 ## Run the tests
 
@@ -29,6 +29,56 @@ python3 mock_gateway.py
 It listens at `http://127.0.0.1:8099`. The service will submit batches to
 `POST /v1/returns/batch` with an `Idempotency-Key` header.
 
+## Inspect a payroll CSV
+
+```bash
+python3 -m payroll.cleaning payroll_sample.csv
+```
+
+This prints JSON counts, rejected rows, conflicts, and duplicate logs, including
+original field values and reasons. It does not modify the CSV or store anything.
+The supplied file produces:
+
+| Classification | Records |
+| --- | ---: |
+| Rows read (excluding header) | 64 |
+| Clean, eligible for loading | 47 |
+| Rejected | 11 |
+| Duplicates dropped | 2 |
+| Conflicting rows | 4 |
+
+These categories reconcile: `64 = 47 + 11 + 2 + 4`. Clean counts are not database
+insertion counts. Four conflict rows represent two PIN/month groups.
+
+## Cleaning decisions and assumptions
+
+- Whitespace is trimmed; PINs are uppercased and must match an A/P prefix,
+  nine ASCII digits, and one capital letter.
+- Supported periods are `2026-MM`, `M/2026` or `MM/2026`, and English abbreviated
+  month names such as `Aug 2026` (case insensitive). Other formats are rejected
+  rather than guessed. Every accepted period becomes `2026-MM`.
+- Salaries accept decimal text, an optional KES prefix, and correctly grouped
+  thousands separators. Zero, negative, missing, non-finite, scientific notation,
+  and malformed grouping are rejected. Salary precision is preserved.
+- Each invalid row retains all PIN, salary, and period validation reasons.
+  Descriptive fields and payment dates are trimmed but not otherwise validated;
+  the assessment defines rejection rules for PIN, salary, and payroll period.
+- Rows are grouped by normalized PIN and period. Equal numeric salaries count
+  as duplicates even when descriptive fields differ; keep the first row and
+  its metadata. This is an explicit assumption about the assignment's duplicate rule.
+- If any valid salary differs within a group, **every** row in that group is a
+  conflict, including earlier identical repeats. No row from that group is clean.
+  Invalid rows are rejected before grouping and do not create salary conflicts.
+- Original values are preserved separately from normalized fields. Line numbers
+  refer to the physical starting line, with the header on line 1, including when
+  a quoted field spans multiple lines. Blank records and incorrect field counts
+  are rejected, not silently skipped.
+- The seven supplied columns are required exactly once, in any order. Missing,
+  extra, or duplicate headers, empty files, invalid UTF-8, and malformed CSV syntax
+  fail the file explicitly. A header-only file has zero records.
+- Tests exercise normalization, all-row conflict handling, duplicate logging,
+  malformed inputs, source preservation, and exact sample counts and issue lines.
+
 ## Calculation decisions
 
 - `payroll/tax_rules.py` contains the assessment rates, caps, relief, and band widths.
@@ -45,18 +95,16 @@ It listens at `http://127.0.0.1:8099`. The service will submit batches to
 
 ## Planned implementation
 
-1. Clean and validate CSV rows, preserving source line numbers and all exceptions.
-2. Resolve duplicates and flag every row belonging to a salary conflict before loading.
-3. Store runs and payroll records in SQLite with safe reruns.
-4. Expose run, exception, and employee summary endpoints using FastAPI.
-5. Persist batches, keys, receipts, and per-record gateway rejections; retry transient
+1. Store runs and payroll records in SQLite with safe reruns.
+2. Expose run, exception, and employee summary endpoints using FastAPI.
+3. Persist batches, keys, receipts, and per-record gateway rejections; retry transient
    failures with a bounded policy and respect `Retry-After`.
-6. Save the counts and exceptions from a complete sample run and document exact steps.
+4. Save the counts and exceptions from a complete sample run and document exact steps.
 
 ## How I worked
 
 I used Codex to review the assignment, propose the structure, and help implement
-the calculator and tests. The assessment PDFs and supplied mock gateway define
+the calculator, CSV cleaner, and tests. The assessment PDFs and supplied mock gateway define
 the requirements. This note will be updated as the implementation progresses.
 
 ## With more time
