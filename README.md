@@ -7,16 +7,95 @@ rules, not a statement of current Kenyan tax law.
 ## Current milestone
 
 Implemented: monthly PAYE calculator, CSV cleaning and classification, SQLite storage,
-safe reruns, and automated tests. API endpoints and gateway submission are not implemented yet.
+safe reruns, FastAPI endpoints, and automated tests. Gateway submission is not implemented yet.
+
+## Install
+
+Requires Python 3.11 or newer (the pinned API dependencies require it). Tested on
+Python 3.14. From the repository root:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Use this environment for all commands below. In VS Code, select
+`.venv/bin/python` using **Python: Select Interpreter** in the Command Palette.
+The virtual environment is ignored by Git.
 
 ## Run the tests
 
-Requires Python 3.10 or newer. This milestone uses only the standard library.
-From the repository root:
+After installation, from the repository root:
 
 ```bash
-python3 -m unittest discover -s tests -v
+python -m unittest discover -s tests -v
 ```
+
+Tests use temporary databases and never modify your local payroll database.
+
+## Run the API
+
+```bash
+python -m uvicorn payroll.api:app --host 127.0.0.1 --port 8000 --reload
+```
+
+The default database is `payroll.sqlite3` in the current directory, shared with the
+CLI. To use a fresh database for a demonstration without deleting existing data:
+
+```bash
+PAYROLL_DATABASE=demo.sqlite3 python -m uvicorn payroll.api:app --host 127.0.0.1 --port 8000
+```
+
+In a second terminal, upload the CSV (no gateway is needed for this milestone):
+
+```bash
+curl -i -X POST http://127.0.0.1:8000/runs -F "file=@payroll_sample.csv"
+```
+
+The response is `201 Created` with run counts and a `Location: /runs/<id>` header.
+Use the returned ID in the following commands; `1` is an example for a fresh database:
+
+```bash
+curl http://127.0.0.1:8000/runs/1
+curl http://127.0.0.1:8000/runs/1/exceptions
+curl http://127.0.0.1:8000/employees/P126478448V/summary
+```
+
+The employee response contains a normalized `kra_pin` and a `months` list, ordered
+by period, with monetary values represented as strings. In this sample Joseph's
+September is a conflict, so his summary contains only August and October.
+
+| Method | Route | Result |
+| --- | --- | --- |
+| POST | `/runs` | Upload UTF-8 CSV as multipart field `file`; calculate and store a run |
+| GET | `/runs/{id}` | Counts and run metadata |
+| GET | `/runs/{id}/exceptions` | Every rejected/conflicting row with original values, source line, and reasons |
+| GET | `/employees/{pin}/summary` | Ready payroll calculations by month |
+
+Generated API reference: [Swagger UI](http://127.0.0.1:8000/docs).
+Schema: [OpenAPI JSON](http://127.0.0.1:8000/openapi.json).
+
+### HTTP behavior and API decisions
+
+- `400`: malformed CSV, missing/incorrect headers, or invalid UTF-8. No run is saved.
+- `404`: run ID does not exist, including on the exceptions route.
+- `413`: uploaded file content exceeds 5 MiB. No run is saved. This check is applied
+  after multipart parsing; deployment-level request limits are future work.
+- `422`: missing file field, invalid/non-positive run ID, or malformed employee PIN.
+- `503`: database error; the response does not expose internal database details.
+- Invalid individual records produce a successful `201` run with exceptions, even
+  if every row is rejected. Header-only files create a run with zero rows.
+- A valid PIN with no ready records returns `200` with an empty `months` list.
+  Conflicted records are excluded, as described in the storage decisions below.
+- A repeated upload creates another audit run without duplicating payroll records.
+- Routes are synchronous so CSV work and SQLite operations run in FastAPI's worker
+  thread pool. Responses have explicit Pydantic models for documented JSON contracts.
+- The application initializes storage at startup. Its factory accepts a database
+  path so HTTP tests are isolated from local data. Client filenames are metadata
+  only; path components are removed and uploads are never saved under client paths.
+- This is a local assessment API without authentication. Bind it to loopback as
+  shown. Authentication, pagination, and background jobs are possible future work.
 
 ## Run the supplied mock gateway
 
@@ -144,16 +223,17 @@ payroll records after two sample runs. Database files are ignored by Git.
 
 ## Planned implementation
 
-1. Expose run, exception, and employee summary endpoints using FastAPI.
-2. Persist batches, keys, receipts, and per-record gateway rejections; retry transient
+1. Persist batches, keys, receipts, and per-record gateway rejections; retry transient
    failures with a bounded policy and respect `Retry-After`.
-3. Save the counts and exceptions from a complete sample run and document exact steps.
+2. Save the counts and exceptions from a complete sample run and document exact steps.
 
 ## How I worked
 
 I used Codex to review the assignment, propose the structure, and help implement
-the calculator, CSV cleaner, SQLite storage, and tests. The assessment PDFs and supplied mock gateway define
-the requirements. This note will be updated as the implementation progresses.
+the calculator, CSV cleaner, SQLite storage, API, and tests. I also consulted the
+[official FastAPI upload documentation](https://fastapi.tiangolo.com/tutorial/request-files/).
+The assessment PDFs and supplied mock gateway define the requirements. This note
+will be updated as the implementation progresses.
 
 ## With more time
 
