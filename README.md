@@ -77,4 +77,10 @@ I'd add a review workflow for salary conflicts and gateway rejections, a worker 
 
 ## How I worked
 
-I used Codex to interpret the brief and help implement the pipeline, API, gateway integration, and tests. I ran the application and tests locally and verified the sample import counts and gateway receipts.
+I worked through the assessment in stages and verified each part locally. I ran the test suite, exercised the API with curl, and checked the sample import counts, exception rows, and gateway receipts. I used Codex to help interpret the brief, write parts of the implementation and tests, and debug issues along the way.
+
+## References
+
+- The Track B assessment brief defines the PAYE rules and CSV validation requirements. The supplied `mock_gateway.py` documents the submission contract.
+- [FastAPI file upload documentation](https://fastapi.tiangolo.com/tutorial/request-files/) covers the multipart CSV upload.
+- [RFC 9110, §10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) defines the two supported `Retry-After` formats.
