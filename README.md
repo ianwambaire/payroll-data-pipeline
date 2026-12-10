@@ -4,11 +4,8 @@ Backend implementation of the Etaxfiler Track B assessment, using Python.
 The supplied CSV contains fictional data. The tax rules are simplified assessment
 rules, not a statement of current Kenyan tax law.
 
-## Current milestone
-
-Implemented: monthly PAYE calculator, CSV cleaning and classification, SQLite storage,
-safe reruns, FastAPI endpoints, durable gateway submission, and automated tests.
-The final saved demonstration output and interview walkthrough remain to be completed.
+The pipeline cleans a payroll CSV, calculates monthly PAYE, stores each import
+in SQLite, and submits eligible records to the mock gateway in batches.
 
 ## Install
 
@@ -318,10 +315,33 @@ payroll records after two sample runs. Database files are ignored by Git.
 - Tests cover all four supplied examples, tax band boundaries and adjacent values,
   deduction rounding, the NSSF cap, low salaries, and invalid numeric inputs.
 
-## Planned implementation
+## Sample run
 
-1. Save the counts, exceptions, and submission receipts from a complete sample run.
-2. Complete the final end-to-end review and interview walkthrough.
+[Saved sample output](examples/sample-run.json) comes from a fresh database and
+mock gateway, using the API commands above. It includes the original run counts,
+all 15 validation and conflict exceptions, the five batch receipts, and the
+repeated import counts.
+
+The first import read 64 rows and loaded 47. It rejected 11, dropped two
+duplicates, and flagged four conflicting rows. The gateway accepted all 47
+records in five batches over seven attempts. The repeated import loaded zero
+records, and submitting that run returned the same batches and receipts.
+
+## Interview walkthrough
+
+1. Upload the sample into a fresh database. Use the run counts to account for
+   all 64 rows, then open the exceptions and show both sides of a salary conflict.
+2. Open an employee summary. Explain how the calculator uses Decimal and how
+   the progressive bands apply each rate to a slice of taxable pay.
+3. Upload the same file again. Explain why there are two audit runs and only
+   47 payroll records, and where SQLite enforces uniqueness.
+4. Submit a run and inspect the receipts. Explain why the batch is saved before
+   the HTTP call, and trace what happens if the gateway accepts it but the
+   response never reaches the client.
+
+To practice a live change, add a test for a salary format the cleaner currently
+rejects, update the parser to accept it, and run the suite. Explain how you
+would keep ambiguous formats rejected.
 
 ## How I worked
 
@@ -329,10 +349,11 @@ I used Codex to review the assignment, propose the structure, and help implement
 the calculator, CSV cleaner, SQLite storage, API, gateway submission, and tests. I also consulted the
 [official FastAPI upload documentation](https://fastapi.tiangolo.com/tutorial/request-files/).
 Retry-After behavior follows [HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3).
-The assessment PDFs and supplied mock gateway define the requirements. This note
-will be updated as the implementation progresses.
+I ran the API and tests locally, checked the sample counts and exceptions, and
+verified the gateway receipts.
 
 ## With more time
 
-After the required pipeline works, consider structured logging and a per-run
-data quality report. Keep optional work within the assessment's 6–8 hour budget.
+I'd add a review workflow for conflicted, failed, and rejected records, and a
+background worker to resume deferred batches automatically. For real payroll
+data, I'd add authentication and access controls before exposing the API.

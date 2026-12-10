@@ -1,0 +1,333 @@
+{
+  "run": {
+    "id": 1,
+    "filename": "payroll_sample.csv",
+    "created_at": "2026-12-10T07:06:07.100Z",
+    "rows_read": 64,
+    "loaded": 47,
+    "already_present": 0,
+    "rejected": 11,
+    "duplicates_dropped": 2,
+    "conflicts": 4
+  },
+  "exceptions": [
+    {
+      "run_id": 1,
+      "line_number": 4,
+      "outcome": "rejected",
+      "original_values": [
+        "E100",
+        "Wanjiku Kamau",
+        "A12345678",
+        "2026-10",
+        "48000",
+        "IT",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "kra_pin must be A or P, nine digits, and a letter"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 7,
+      "outcome": "rejected",
+      "original_values": [
+        "E101",
+        "Otieno Odhiambo",
+        "P698935572H",
+        "2026-10",
+        "-45000",
+        "Finance",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "gross_salary must be greater than zero"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 10,
+      "outcome": "rejected",
+      "original_values": [
+        "E102",
+        "Aisha Hassan",
+        "A881836553Q",
+        "2026-13",
+        "35000",
+        "Operations",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "period must be a valid month in 2026 (YYYY-MM, M/YYYY, or Mon YYYY)"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 24,
+      "outcome": "rejected",
+      "original_values": [
+        "E107",
+        "Samuel Karanja",
+        "B1234567890C",
+        "2026-09",
+        "28000",
+        "HR",
+        "2026-09-28"
+      ],
+      "reasons": [
+        "kra_pin must be A or P, nine digits, and a letter"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 27,
+      "outcome": "rejected",
+      "original_values": [
+        "E108",
+        "Grace Wambui",
+        "A132931336J",
+        "2026-09",
+        "",
+        "HR",
+        "2026-09-28"
+      ],
+      "reasons": [
+        "gross_salary must be a number with valid optional KES prefix and comma grouping"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 32,
+      "outcome": "rejected",
+      "original_values": [
+        "E110",
+        "Halima Yusuf",
+        "A237384804Y",
+        "2027-01",
+        "28000",
+        "HR",
+        "2026-08-28"
+      ],
+      "reasons": [
+        "period must be a valid month in 2026 (YYYY-MM, M/YYYY, or Mon YYYY)"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 37,
+      "outcome": "rejected",
+      "original_values": [
+        "E111",
+        "David Kiptoo",
+        "12345678901",
+        "2026-10",
+        "48000",
+        "Operations",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "kra_pin must be A or P, nine digits, and a letter"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 40,
+      "outcome": "rejected",
+      "original_values": [
+        "E112",
+        "Lucy Wairimu",
+        "A450047120N",
+        "2026-10",
+        "abc",
+        "HR",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "gross_salary must be a number with valid optional KES prefix and comma grouping"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 42,
+      "outcome": "conflict",
+      "original_values": [
+        "E113",
+        "Joseph Mwangi",
+        "P126478448V",
+        "2026-09",
+        "85000",
+        "HR",
+        "2026-09-28"
+      ],
+      "reasons": [
+        "conflicting gross salaries for P126478448V / 2026-09; review lines 42, 64"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 46,
+      "outcome": "rejected",
+      "original_values": [
+        "E114",
+        "Ann Chebet",
+        "",
+        "2026-10",
+        "48000",
+        "Finance",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "kra_pin must be A or P, nine digits, and a letter"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 49,
+      "outcome": "rejected",
+      "original_values": [
+        "E115",
+        "Daniel Maina",
+        "P624488420K",
+        "",
+        "62000",
+        "Operations",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "period must be a valid month in 2026 (YYYY-MM, M/YYYY, or Mon YYYY)"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 52,
+      "outcome": "conflict",
+      "original_values": [
+        "E116",
+        "Esther Nyambura",
+        "A104615284S",
+        "2026-10",
+        "35000",
+        "HR",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "conflicting gross salaries for A104615284S / 2026-10; review lines 52, 65"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 54,
+      "outcome": "rejected",
+      "original_values": [
+        "E117",
+        "Collins Ochieng",
+        "P063996269Z",
+        "2026-09",
+        "0",
+        "IT",
+        "2026-09-28"
+      ],
+      "reasons": [
+        "gross_salary must be greater than zero"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 64,
+      "outcome": "conflict",
+      "original_values": [
+        "E113",
+        "Joseph Mwangi",
+        "P126478448V",
+        "2026-09",
+        "93500",
+        "HR",
+        "2026-09-28"
+      ],
+      "reasons": [
+        "conflicting gross salaries for P126478448V / 2026-09; review lines 42, 64"
+      ],
+      "payroll_id": null
+    },
+    {
+      "run_id": 1,
+      "line_number": 65,
+      "outcome": "conflict",
+      "original_values": [
+        "E116",
+        "Esther Nyambura",
+        "A104615284S",
+        "2026-10",
+        "38500",
+        "HR",
+        "2026-10-28"
+      ],
+      "reasons": [
+        "conflicting gross salaries for A104615284S / 2026-10; review lines 52, 65"
+      ],
+      "payroll_id": null
+    }
+  ],
+  "batches": [
+    {
+      "receipt": "RCPT-00001",
+      "state": "complete",
+      "attempts": 1,
+      "accepted": 10,
+      "rejected": []
+    },
+    {
+      "receipt": "RCPT-00002",
+      "state": "complete",
+      "attempts": 1,
+      "accepted": 10,
+      "rejected": []
+    },
+    {
+      "receipt": "RCPT-00003",
+      "state": "complete",
+      "attempts": 2,
+      "accepted": 10,
+      "rejected": []
+    },
+    {
+      "receipt": "RCPT-00004",
+      "state": "complete",
+      "attempts": 1,
+      "accepted": 10,
+      "rejected": []
+    },
+    {
+      "receipt": "RCPT-00005",
+      "state": "complete",
+      "attempts": 2,
+      "accepted": 7,
+      "rejected": []
+    }
+  ],
+  "repeated_import": {
+    "id": 2,
+    "filename": "payroll_sample.csv",
+    "created_at": "2026-12-10T07:06:08.650Z",
+    "rows_read": 64,
+    "loaded": 0,
+    "already_present": 47,
+    "rejected": 11,
+    "duplicates_dropped": 2,
+    "conflicts": 4
+  }
+}
