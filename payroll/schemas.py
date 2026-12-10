@@ -45,3 +45,41 @@ class MonthlyPayroll(BaseModel):
 class EmployeeSummaryResponse(BaseModel):
     kra_pin: str
     months: list[MonthlyPayroll]
+
+
+class GatewayRecord(BaseModel):
+    kra_pin: str
+    period: str
+    paye: str
+
+
+class GatewayPayload(BaseModel):
+    records: list[GatewayRecord]
+
+
+class GatewayItem(BaseModel):
+    position: int
+    payroll_id: int
+    state: Literal["pending", "accepted", "rejected"]
+    reason: str | None
+
+
+class BatchResponse(BaseModel):
+    id: str
+    idempotency_key: str
+    run_id: int
+    gateway_url: str
+    payload: GatewayPayload
+    state: Literal["pending", "complete", "failed", "blocked"]
+    attempts: int
+    next_attempt_at: float
+    last_status: int | None
+    last_error: str | None
+    response_body: str | None
+    receipt: str | None
+    items: list[GatewayItem]
+
+
+class SubmissionsResponse(BaseModel):
+    run_id: int
+    batches: list[BatchResponse]

@@ -8,12 +8,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, File, HTTPException, Path as PathParameter, Request, Response, UploadFile
+from fastapi import FastAPI, File, HTTPException, Path as PathParameter, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
 from payroll.cleaning import normalize_pin
-from payroll.schemas import EmployeeSummaryResponse, ExceptionsResponse, RunResponse
-from payroll.storage import PayrollStore
+from payroll.schemas import BatchResponse, EmployeeSummaryResponse, ExceptionsResponse, RunResponse, SubmissionsResponse
+from payroll.gateway import SubmissionService
+from payroll.submission_store import SubmissionStore
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 RunId = Annotated[int, PathParameter(gt=0)]
@@ -28,7 +29,10 @@ def create_app(database: str | Path | None = None, *, max_upload_bytes: int = MA
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.store = PayrollStore(database_path)
+        app.state.store = SubmissionStore(database_path)
+        app.state.submissions = SubmissionService(
+            app.state.store, os.environ.get("PAYROLL_GATEWAY_URL", "http://127.0.0.1:8099")
+        )
         yield
 
     app = FastAPI(title="Payroll Pipeline API", version="0.1.0", lifespan=lifespan)
@@ -85,6 +89,28 @@ def create_app(database: str | Path | None = None, *, max_upload_bytes: int = MA
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return {"kra_pin": normalized, "months": request.app.state.store.employee_summary(normalized)}
+
+    @app.post("/runs/{run_id}/submit", response_model=SubmissionsResponse)
+    def submit_run(run_id: RunId, request: Request, batch_size: Annotated[int, Query(ge=1, le=1000)] = 10):
+        """Create durable batches and attempt delivery; inspect each batch state."""
+        try:
+            return request.app.state.submissions.submit_run(run_id, batch_size)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail="Run not found") from error
+
+    @app.get("/runs/{run_id}/submissions", response_model=SubmissionsResponse)
+    def get_submissions(run_id: RunId, request: Request):
+        try:
+            return request.app.state.submissions.report(run_id)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail="Run not found") from error
+
+    @app.get("/batches/{batch_id}", response_model=BatchResponse)
+    def get_batch(batch_id: str, request: Request):
+        batch = request.app.state.store.get_batch(batch_id)
+        if batch is None:
+            raise HTTPException(status_code=404, detail="Batch not found")
+        return batch
 
     return app
 

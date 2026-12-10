@@ -1,4 +1,5 @@
 import sqlite3
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from payroll.api import create_app
+from payroll.gateway import GatewayResponse
 from tests.test_cleaning import make_csv, row
 
 
@@ -127,6 +129,40 @@ class ApiTests(unittest.TestCase):
         schema = self.client.get("/openapi.json").json()
         for path in ("/runs", "/runs/{run_id}", "/runs/{run_id}/exceptions", "/employees/{pin}/summary"):
             self.assertIn(path, schema["paths"])
+
+    def test_submit_report_and_batch_receipt_endpoints(self):
+        run_id = self.upload().json()["id"]
+        self.assertEqual(self.client.get(f"/runs/{run_id}/submissions").json(), {"run_id": run_id, "batches": []})
+        def transport(url, key, payload):
+            return GatewayResponse(200, {}, json.dumps({"accepted": 1, "rejected": [], "receipt": "RCPT-001"}))
+        with patch.object(self.app.state.submissions, "transport", side_effect=transport) as sender:
+            response = self.client.post(f"/runs/{run_id}/submit?batch_size=10")
+            self.assertEqual(response.status_code, 200, response.text)
+            batch = response.json()["batches"][0]
+            self.assertEqual((batch["state"], batch["receipt"]), ("complete", "RCPT-001"))
+            self.assertEqual(batch["items"][0]["state"], "accepted")
+            self.assertEqual(self.client.get(f"/batches/{batch['id']}").json(), batch)
+            self.assertEqual(self.client.get(f"/runs/{run_id}/submissions").json(), response.json())
+            self.client.post(f"/runs/{run_id}/submit")
+            self.assertEqual(sender.call_count, 1)
+
+    def test_submission_unknown_ids_and_invalid_batch_sizes(self):
+        for method, path in (("post", "/runs/999/submit"), ("get", "/runs/999/submissions"),
+                             ("get", "/batches/missing")):
+            with self.subTest(path=path):
+                self.assertEqual(getattr(self.client, method)(path).status_code, 404)
+        run_id = self.upload().json()["id"]
+        for size in ("0", "1001", "bad"):
+            self.assertEqual(self.client.post(f"/runs/{run_id}/submit?batch_size={size}").status_code, 422)
+
+    def test_gateway_failure_is_persisted_and_visible_in_api_report(self):
+        run_id = self.upload().json()["id"]
+        response = GatewayResponse(400, {}, '{"error":"bad batch"}')
+        with patch.object(self.app.state.submissions, "transport", return_value=response):
+            report = self.client.post(f"/runs/{run_id}/submit").json()
+        batch = report["batches"][0]
+        self.assertEqual((batch["state"], batch["last_status"], batch["attempts"]), ("failed", 400, 1))
+        self.assertEqual(self.client.get(f"/runs/{run_id}/submissions").json(), report)
 
 
 if __name__ == "__main__":

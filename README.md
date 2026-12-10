@@ -7,7 +7,8 @@ rules, not a statement of current Kenyan tax law.
 ## Current milestone
 
 Implemented: monthly PAYE calculator, CSV cleaning and classification, SQLite storage,
-safe reruns, FastAPI endpoints, and automated tests. Gateway submission is not implemented yet.
+safe reruns, FastAPI endpoints, durable gateway submission, and automated tests.
+The final saved demonstration output and interview walkthrough remain to be completed.
 
 ## Install
 
@@ -33,6 +34,9 @@ python -m unittest discover -s tests -v
 ```
 
 Tests use temporary databases and never modify your local payroll database.
+Integration tests start the supplied mock gateway on an OS-assigned loopback port,
+exercise actual HTTP retries and receipts, and shut it down automatically. They do
+not use an already-running gateway on port 8099 or access external services.
 
 ## Run the API
 
@@ -47,7 +51,7 @@ CLI. To use a fresh database for a demonstration without deleting existing data:
 PAYROLL_DATABASE=demo.sqlite3 python -m uvicorn payroll.api:app --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal, upload the CSV (no gateway is needed for this milestone):
+In a second terminal, upload the CSV (the gateway is only needed for submission):
 
 ```bash
 curl -i -X POST http://127.0.0.1:8000/runs -F "file=@payroll_sample.csv"
@@ -72,6 +76,9 @@ September is a conflict, so his summary contains only August and October.
 | GET | `/runs/{id}` | Counts and run metadata |
 | GET | `/runs/{id}/exceptions` | Every rejected/conflicting row with original values, source line, and reasons |
 | GET | `/employees/{pin}/summary` | Ready payroll calculations by month |
+| POST | `/runs/{id}/submit?batch_size=10` | Prepare durable batches and attempt gateway delivery |
+| GET | `/runs/{id}/submissions` | Saved batch states, receipts, and per-record outcomes |
+| GET | `/batches/{batch_id}` | One batch's immutable payload, key, receipt, and record outcomes |
 
 Generated API reference: [Swagger UI](http://127.0.0.1:8000/docs).
 Schema: [OpenAPI JSON](http://127.0.0.1:8000/openapi.json).
@@ -79,10 +86,11 @@ Schema: [OpenAPI JSON](http://127.0.0.1:8000/openapi.json).
 ### HTTP behavior and API decisions
 
 - `400`: malformed CSV, missing/incorrect headers, or invalid UTF-8. No run is saved.
-- `404`: run ID does not exist, including on the exceptions route.
+- `404`: run ID or batch ID does not exist.
 - `413`: uploaded file content exceeds 5 MiB. No run is saved. This check is applied
   after multipart parsing; deployment-level request limits are future work.
-- `422`: missing file field, invalid/non-positive run ID, or malformed employee PIN.
+- `422`: missing file field, invalid/non-positive run ID, malformed employee PIN,
+  or a submission batch size outside 1–1000.
 - `503`: database error; the response does not expose internal database details.
 - Invalid individual records produce a successful `201` run with exceptions, even
   if every row is rejected. Header-only files create a run with zero rows.
@@ -105,8 +113,97 @@ In a separate terminal:
 python3 mock_gateway.py
 ```
 
-It listens at `http://127.0.0.1:8099`. The service will submit batches to
+It listens at `http://127.0.0.1:8099`. The service submits batches to
 `POST /v1/returns/batch` with an `Idempotency-Key` header.
+
+## Submit a stored run
+
+Keep the API and mock gateway running in separate terminals. Use a run ID returned
+by your upload; replace `1` below with your actual ID:
+
+```bash
+curl -X POST "http://127.0.0.1:8000/runs/1/submit?batch_size=10"
+curl http://127.0.0.1:8000/runs/1/submissions
+```
+
+You can repeat the POST safely. Completed batches are returned without sending
+again. For the sample and a fresh gateway, five batches contain 47 records; all
+are accepted, with seven HTTP attempts total because the gateway returns one 503
+and one 429 before succeeding. Existing records from earlier imports are eligible
+even when this run's `loaded` count is zero.
+
+The response lists `batches`. Each includes its `idempotency_key`, fixed `payload`,
+`attempts`, `state`, `last_status`, `last_error`, raw `response_body`, `receipt`, and
+`items`. Each item maps a zero-based gateway position to a local `payroll_id` and
+has an accepted/rejected/pending state and any rejection reason. Use a returned
+batch ID to inspect one batch:
+
+```bash
+curl http://127.0.0.1:8000/batches/REPLACE_WITH_BATCH_ID
+```
+
+A receipt can also be checked directly against the running gateway (replace the
+example with a returned receipt):
+
+```bash
+curl http://127.0.0.1:8099/v1/receipts/RCPT-00001
+```
+
+CLI equivalent, using the same database as the API:
+
+```bash
+python -m payroll.submit 1 --database payroll.sqlite3 --batch-size 10
+python -m payroll.submit 1 --database payroll.sqlite3 --report-only
+```
+
+For a different gateway, set `PAYROLL_GATEWAY_URL` before starting the API or pass
+`--gateway-url` to the CLI. Already-created batches retain their original URL,
+payload, and key, so configuration changes cannot redirect an uncertain retry.
+
+### Submission decisions and recovery
+
+- `gateway_batches` stores the exact JSON payload and a UUID used as the
+  `Idempotency-Key` **before** network I/O. `gateway_items` reserves each payroll
+  record with a unique constraint. Reruns, different batch sizes, and later imports
+  cannot create a second batch for the same record.
+- A batch has one of four states: `pending` (not finished), `complete` (valid receipt
+  saved, including any rejected records), `failed` (terminal error or retry budget
+  exhausted), or `blocked` (a reserved record acquired a salary conflict).
+- Submission POST returns `200` with a report, even if some batches are pending,
+  failed, blocked, or contain rejected items. Inspect batch and item states rather
+  than treating HTTP 200 as confirmation that every record was accepted.
+- Retry HTTP 429, 502, 503, and 504, network failures/timeouts, and malformed HTTP
+  200 receipts. Other HTTP statuses fail the batch immediately. Every attempt uses
+  the same key, destination, and exact payload, including after a client restart.
+- Allow four total attempts per batch, persisted across calls and restarts.
+  Backoff starts at 0.5 seconds and doubles. A valid `Retry-After` (seconds or HTTP
+  date) is a minimum wait; malformed values fall back to backoff. The HTTP client
+  uses a 10-second socket timeout and does not follow redirects.
+- Wait at most two seconds inline between attempts. A longer delay is persisted
+  in `next_attempt_at` (Unix seconds), and the batch remains pending. There is no
+  background scheduler: call the same submission endpoint/CLI again after the
+  deadline. Calling early does not consume an attempt or send a request.
+- A transaction claims each attempt with a 60-second lease before sending. Active
+  leases prevent overlapping workers; stale workers cannot overwrite newer results.
+  After a process crash, wait for the lease to expire and submit the same run again.
+  If the gateway accepted a request but its response was lost, replaying the same
+  key recovers the original receipt while the gateway retains its state.
+- Validate receipt structure, unique rejection indexes, and accepted/rejected counts
+  before marking a batch complete. Save the receipt, raw response, and per-record
+  outcomes atomically. A rejected item remains stored and is not silently retried
+  under a new key. Payroll validation exceptions and gateway rejections are separate
+  reports: use `/exceptions` for the former and `/submissions` for the latter.
+- Known salary conflicts are checked before claiming a batch. If a reserved record
+  is conflicted, block the whole unsent batch rather than change its fixed payload.
+  A conflict discovered after remote acceptance cannot retract that submission.
+- Failed/blocked batches and rejected items need human review; this exercise has
+  no automatic correction or retry-budget reset endpoint. An attempt interrupted
+  after sending may have an uncertain result, so exhausted batches require receipt
+  reconciliation rather than a new key. A longer-running deployment would also
+  need lease renewal and coordination with concurrent payroll amendments.
+- The supplied mock gateway stores its keys and receipts **in memory**. Keep it
+  running during client-restart demonstrations. Restarting the gateway loses its
+  idempotency history; local persistence cannot restore the remote history.
 
 ## Inspect a payroll CSV
 
@@ -223,15 +320,15 @@ payroll records after two sample runs. Database files are ignored by Git.
 
 ## Planned implementation
 
-1. Persist batches, keys, receipts, and per-record gateway rejections; retry transient
-   failures with a bounded policy and respect `Retry-After`.
-2. Save the counts and exceptions from a complete sample run and document exact steps.
+1. Save the counts, exceptions, and submission receipts from a complete sample run.
+2. Complete the final end-to-end review and interview walkthrough.
 
 ## How I worked
 
 I used Codex to review the assignment, propose the structure, and help implement
-the calculator, CSV cleaner, SQLite storage, API, and tests. I also consulted the
+the calculator, CSV cleaner, SQLite storage, API, gateway submission, and tests. I also consulted the
 [official FastAPI upload documentation](https://fastapi.tiangolo.com/tutorial/request-files/).
+Retry-After behavior follows [HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3).
 The assessment PDFs and supplied mock gateway define the requirements. This note
 will be updated as the implementation progresses.
 
