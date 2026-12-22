@@ -51,6 +51,18 @@ class ApiTests(unittest.TestCase):
         summary = self.client.get("/employees/A123456789B/summary").json()
         self.assertEqual(len(summary["months"]), 1)
 
+    def test_payroll_record_list_reflects_saved_records(self):
+        self.assertEqual(self.client.get("/payroll-records").json(), [])
+        self.upload()
+        self.upload()
+        response = self.client.get("/payroll-records")
+        self.assertEqual(response.status_code, 200)
+        records = response.json()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["kra_pin"], "A123456789B")
+        self.assertEqual(records[0]["paye"], "731.25")
+        self.assertEqual(records[0]["status"], "ready")
+
     def test_employee_summary_has_sorted_months_and_string_money(self):
         self.upload(make_csv([row("85000", period="2026-10"), row("30000")]).getvalue().encode())
         response = self.client.get("/employees/a123456789b/summary")

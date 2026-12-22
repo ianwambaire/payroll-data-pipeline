@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TextIO
 
-from payroll.cleaning import clean_csv, normalize_pin
+from payroll.cleaning import CleanRow, clean_csv, normalize_pin
 from payroll.tax import calculate_payroll
 
 
@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS payroll_records (
     tax_before_relief TEXT NOT NULL,
     paye TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'ready' CHECK(status IN ('ready', 'conflict')),
+    deleted_at TEXT,
     first_run_id INTEGER NOT NULL REFERENCES runs(id),
     first_line_number INTEGER NOT NULL,
     UNIQUE(kra_pin, period)
@@ -57,8 +58,11 @@ class PayrollStore:
         self.database = str(database)
         if self.database == ":memory:":
             raise ValueError("Use a file-backed database; operations own separate connections")
-        with closing(self._connect()) as connection:
+        with closing(self._connect()) as connection, connection:
             connection.executescript(SCHEMA)
+            connection.execute("BEGIN IMMEDIATE")
+            if "deleted_at" not in {row["name"] for row in connection.execute("PRAGMA table_info(payroll_records)")}:
+                connection.execute("ALTER TABLE payroll_records ADD COLUMN deleted_at TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.database, timeout=10)
@@ -73,6 +77,18 @@ class PayrollStore:
             (run_id, source.line_number, outcome, json.dumps(source.values),
              json.dumps(reasons), payroll_id),
         )
+
+    @staticmethod
+    def _insert_payroll(connection, row: CleanRow, run_id: int) -> int:
+        money = asdict(calculate_payroll(row.gross_salary))
+        columns = ("kra_pin", "period", "employee_id", "full_name", "department", "payment_date",
+                   *money, "first_run_id", "first_line_number")
+        values = (row.kra_pin, row.period, row.employee_id, row.full_name, row.department,
+                  row.payment_date, *(str(value) for value in money.values()), run_id, row.source.line_number)
+        return connection.execute(
+            f"INSERT INTO payroll_records ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+            values,
+        ).lastrowid
 
     def ingest(self, stream: TextIO, filename: str) -> dict:
         # Parse before writing; malformed CSV never leaves a partial run.
@@ -101,7 +117,9 @@ class PayrollStore:
                 ).fetchone()
                 if existing is not None:
                     payroll_id = existing["id"]
-                    if existing["status"] == "conflict" or Decimal(existing["gross_salary"]) != row.gross_salary:
+                    if existing["deleted_at"] is not None:
+                        outcome, reasons = "conflict", (f"Record {payroll_id} was deleted and requires explicit restoration",)
+                    elif existing["status"] == "conflict" or Decimal(existing["gross_salary"]) != row.gross_salary:
                         outcome = "conflict"
                         reasons = (f"salary conflict or unresolved conflict with stored record {payroll_id}; "
                                    f"original run {existing['first_run_id']}, line {existing['first_line_number']}, "
@@ -110,15 +128,7 @@ class PayrollStore:
                     else:
                         outcome, reasons = "already_present", (f"identical salary already stored as record {payroll_id}",)
                 else:
-                    money = asdict(calculate_payroll(row.gross_salary))
-                    columns = ("kra_pin", "period", "employee_id", "full_name", "department", "payment_date",
-                               *money, "first_run_id", "first_line_number")
-                    values = (row.kra_pin, row.period, row.employee_id, row.full_name, row.department,
-                              row.payment_date, *(str(value) for value in money.values()), run_id, row.source.line_number)
-                    payroll_id = connection.execute(
-                        f"INSERT INTO payroll_records ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
-                        values,
-                    ).lastrowid
+                    payroll_id = self._insert_payroll(connection, row, run_id)
                     outcome, reasons = "loaded", ()
                 outcomes[row.source.line_number] = (outcome, payroll_id, reasons)
                 self._save_row(connection, run_id, row.source, outcome, reasons, payroll_id)
@@ -157,5 +167,12 @@ class PayrollStore:
         with closing(self._connect()) as connection:
             return [dict(row) for row in connection.execute(
                 "SELECT period, gross_salary, nssf, shif, housing_levy, taxable_pay, tax_before_relief, paye "
-                "FROM payroll_records WHERE kra_pin = ? AND status = 'ready' ORDER BY period", (pin,)
+                "FROM payroll_records WHERE kra_pin = ? AND status = 'ready' AND deleted_at IS NULL ORDER BY period", (pin,)
+            )]
+
+    def list_payroll_records(self) -> list[dict]:
+        """Return saved payroll records for the stage-two records workspace."""
+        with closing(self._connect()) as connection:
+            return [dict(row) for row in connection.execute(
+                "SELECT * FROM payroll_records WHERE deleted_at IS NULL ORDER BY full_name, kra_pin, period"
             )]

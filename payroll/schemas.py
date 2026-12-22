@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class RunResponse(BaseModel):
@@ -45,6 +45,29 @@ class MonthlyPayroll(BaseModel):
 class EmployeeSummaryResponse(BaseModel):
     kra_pin: str
     months: list[MonthlyPayroll]
+
+
+class PayrollRecord(MonthlyPayroll):
+    id: int
+    employee_id: str
+    full_name: str
+    kra_pin: str
+    department: str
+    payment_date: str
+    status: Literal["ready", "conflict"]
+    first_run_id: int
+    first_line_number: int
+    reserved: bool = False
+
+
+class PayrollInput(BaseModel):
+    employee_id: str = Field(min_length=1, max_length=100)
+    full_name: str = Field(min_length=1, max_length=200)
+    kra_pin: str = Field(min_length=1, max_length=64)
+    period: str = Field(min_length=1, max_length=64)
+    gross_salary: str = Field(min_length=1, max_length=64)
+    department: str = Field(min_length=1, max_length=100)
+    payment_date: str = Field(min_length=1, max_length=32)
 
 
 class GatewayRecord(BaseModel):

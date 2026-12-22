@@ -12,9 +12,9 @@ from fastapi import FastAPI, File, HTTPException, Path as PathParameter, Query, 
 from fastapi.responses import JSONResponse
 
 from payroll.cleaning import normalize_pin
-from payroll.schemas import BatchResponse, EmployeeSummaryResponse, ExceptionsResponse, RunResponse, SubmissionsResponse
+from payroll.schemas import BatchResponse, EmployeeSummaryResponse, ExceptionsResponse, PayrollInput, PayrollRecord, RunResponse, SubmissionsResponse
 from payroll.gateway import SubmissionService
-from payroll.submission_store import SubmissionStore
+from payroll.records import RecordConflict, RecordNotFound, RecordStore
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 RunId = Annotated[int, PathParameter(gt=0)]
@@ -29,7 +29,7 @@ def create_app(database: str | Path | None = None, *, max_upload_bytes: int = MA
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.store = SubmissionStore(database_path)
+        app.state.store = RecordStore(database_path)
         app.state.submissions = SubmissionService(
             app.state.store, os.environ.get("PAYROLL_GATEWAY_URL", "http://127.0.0.1:8099")
         )
@@ -89,6 +89,52 @@ def create_app(database: str | Path | None = None, *, max_upload_bytes: int = MA
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return {"kra_pin": normalized, "months": request.app.state.store.employee_summary(normalized)}
+
+    @app.get("/payroll-records", response_model=list[PayrollRecord])
+    def list_payroll_records(request: Request):
+        return request.app.state.store.list_payroll_records()
+
+    @app.exception_handler(RecordConflict)
+    async def record_conflict(request: Request, error: RecordConflict):
+        return JSONResponse(status_code=409, content={"detail": str(error)})
+
+    @app.exception_handler(RecordNotFound)
+    async def missing_record(request: Request, error: RecordNotFound):
+        return JSONResponse(status_code=404, content={"detail": str(error)})
+
+    @app.get("/payroll-records/{record_id}", response_model=PayrollRecord)
+    def get_record(record_id: RunId, request: Request):
+        record = request.app.state.store.get_payroll_record(record_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Payroll record not found")
+        return record
+
+    @app.post("/payroll-records", response_model=PayrollRecord, status_code=201)
+    def create_record(data: PayrollInput, request: Request):
+        try:
+            return request.app.state.store.create_payroll_record(data.model_dump())
+        except RecordConflict:
+            raise
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @app.put("/payroll-records/{record_id}", response_model=PayrollRecord)
+    def update_record(record_id: RunId, data: PayrollInput, request: Request):
+        try:
+            return request.app.state.store.update_payroll_record(record_id, data.model_dump())
+        except RecordConflict:
+            raise
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @app.delete("/payroll-records/{record_id}", status_code=204)
+    def delete_record(record_id: RunId, request: Request):
+        request.app.state.store.delete_payroll_record(record_id)
+        return Response(status_code=204)
+
+    @app.post("/payroll-records/{record_id}/restore", response_model=PayrollRecord)
+    def restore_record(record_id: RunId, request: Request):
+        return request.app.state.store.restore_payroll_record(record_id)
 
     @app.post("/runs/{run_id}/submit", response_model=SubmissionsResponse)
     def submit_run(run_id: RunId, request: Request, batch_size: Annotated[int, Query(ge=1, le=1000)] = 10):

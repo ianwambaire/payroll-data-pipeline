@@ -51,7 +51,7 @@ class SubmissionStore(PayrollStore):
             rows = connection.execute(
                 "SELECT DISTINCT p.id, p.kra_pin, p.period, p.paye FROM payroll_records p "
                 "JOIN run_rows r ON r.payroll_id = p.id "
-                "WHERE r.run_id = ? AND p.status = 'ready' "
+                "WHERE r.run_id = ? AND p.status = 'ready' AND p.deleted_at IS NULL "
                 "AND NOT EXISTS (SELECT 1 FROM gateway_items i WHERE i.payroll_id = p.id) ORDER BY p.id",
                 (run_id,),
             ).fetchall()

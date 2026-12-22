@@ -12,6 +12,56 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
+## React workspace (stage two)
+
+The React 19 and TypeScript workspace lives in `frontend/`. It reads saved payroll
+records through `GET /payroll-records`, imports CSVs through the original
+`POST /runs`, and displays each employee's calculation breakdown. Add records
+from the workspace and open a record to edit or delete it.
+
+Start the backend from the repository root:
+
+```bash
+PAYROLL_DATABASE=stage-two.sqlite3 .venv/bin/python -m uvicorn payroll.api:app --host 127.0.0.1 --port 8000
+```
+
+In another terminal, install the frontend dependencies and start Vite:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173 and select **Import CSV** to load
+`payroll_sample.csv`. A new database should show 47 records. The Vite development
+proxy forwards `/api` requests to FastAPI on port 8000. The existing backend
+instructions below also describe the gateway process.
+
+Run `npm run build` from `frontend/` to type-check and build the production bundle.
+
+The stage-two API extends the original routes with:
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /payroll-records` | List active records |
+| `GET /payroll-records/{id}` | View a record |
+| `POST /payroll-records` | Create a manual entry and calculate its PAYE |
+| `PUT /payroll-records/{id}` | Update details and recalculate PAYE |
+| `DELETE /payroll-records/{id}` | Hide a record while preserving its audit history |
+| `POST /payroll-records/{id}/restore` | Restore a deleted record for later undo support |
+
+PIN and month remain the record's identity during edits. Records reserved in a
+gateway batch cannot be updated or deleted. Reimporting a deleted record requires
+explicit review rather than silently restoring it. Existing SQLite databases gain
+the nullable `deleted_at` column when the service starts.
+
+The frontend's `useOptimistic` preview shows creates, edits and deletions during
+the HTTP request. PAYE is calculated by the backend; a pending salary displays
+“Calculating…” until confirmed. Failed requests discard the optimistic change
+and show a message. For example, adding a second record with the same PIN and
+month produces a real HTTP 409 and rolls back the preview.
+
 ## Run the sample
 
 Start the API in the activated environment. Use a new database filename if you want to repeat the demonstration from scratch.

@@ -11,3 +11,5 @@ htmlcov/
 *.sqlite
 *.sqlite3
 .DS_Store
+frontend/node_modules/
+frontend/dist/
