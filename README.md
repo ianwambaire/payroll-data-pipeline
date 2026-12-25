@@ -1,10 +1,10 @@
-# Payroll Data Pipeline
+# Payroll workspace
 
-A FastAPI service that cleans a payroll CSV, calculates monthly PAYE, and submits valid records to the supplied mock gateway. SQLite stores the calculations, import history, and submission receipts. The sample data is fictional, and the calculator uses the simplified rates in the assessment.
+The React 19 and TypeScript workspace lets users search, view, create, edit and delete monthly payroll records. The FastAPI backend cleans CSV imports, calculates PAYE and stores the results in SQLite. It also supports batch submission to the supplied mock gateway. All sample data is fictional and the calculator uses the assessment rates.
 
 ## Setup
 
-Use Python 3.11 or newer. From the repository root, create a virtual environment and install the dependencies:
+Use Python 3.11 or newer and Node.js 22 with npm. From the repository root, create a virtual environment and install the dependencies:
 
 ```bash
 python3 -m venv .venv
@@ -19,10 +19,21 @@ records through `GET /payroll-records`, imports CSVs through the original
 `POST /runs`, and displays each employee's calculation breakdown. Add records
 from the workspace and open a record to edit or delete it.
 
+For the 5,000-record search demo, run the seed script once from the repository root:
+
+```bash
+.venv/bin/python -m payroll.seed
+```
+
+The script generates 5,000 fictional employees and runs them through the CSV
+cleaner and PAYE calculator. It refuses to overwrite an existing database.
+To repeat the demo from scratch, pass `--database another-demo.sqlite3` and use
+that filename when starting the API.
+
 Start the backend from the repository root:
 
 ```bash
-PAYROLL_DATABASE=stage-two.sqlite3 .venv/bin/python -m uvicorn payroll.api:app --host 127.0.0.1 --port 8000
+PAYROLL_DATABASE=search-demo.sqlite3 .venv/bin/python -m uvicorn payroll.api:app --host 127.0.0.1 --port 8000
 ```
 
 In another terminal, install the frontend dependencies and start Vite:
@@ -33,12 +44,21 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173 and select **Import CSV** to load
-`payroll_sample.csv`. A new database should show 47 records. The Vite development
+Open [the workspace](http://127.0.0.1:5173). For the original CSV demo, start
+the API with a separate empty database and select **Import CSV** to load
+`payroll_sample.csv`. That import should show 47 records. The Vite development
 proxy forwards `/api` requests to FastAPI on port 8000. The existing backend
 instructions below also describe the gateway process.
 
 Run `npm run build` from `frontend/` to type-check and build the production bundle.
+
+### Live search
+
+Type `Employee 5000` in the search box. The list should narrow to a single
+record. Clear the search to return to 5,000 records. The input updates on every
+keystroke. React's `useDeferredValue` lets the filtered list catch up separately.
+The browser filters the loaded records by name, PIN, employee ID or department
+and renders 12 rows per page. This keeps the demo simple at 5,000 records.
 
 The stage-two API extends the original routes with:
 
@@ -50,7 +70,7 @@ The stage-two API extends the original routes with:
 | `POST /payroll-records` | Create a manual entry and calculate its PAYE |
 | `PUT /payroll-records/{id}` | Update details and recalculate PAYE |
 | `DELETE /payroll-records/{id}` | Hide a record while preserving its audit history |
-| `POST /payroll-records/{id}/restore` | Restore a deleted record for later undo support |
+| `POST /payroll-records/{id}/restore` | Restore a deleted record for undo |
 
 PIN and month remain the record's identity during edits. Records reserved in a
 gateway batch cannot be updated or deleted. Reimporting a deleted record requires
@@ -152,6 +172,25 @@ With a fresh mock gateway, the five batches take seven attempts because one rece
 
 ## Tests
 
+For the browser suite, stop any development servers on ports 8000 and 5173.
+From the repository root, run:
+
+```bash
+cd frontend
+npm ci
+npx playwright install chromium
+npm test
+npm run build
+```
+
+The suite starts both servers with a temporary database and exercises all five
+React features. It types through 5,000 records at phone width, delays and fails
+each section independently, runs keyboard commands, checks rollback on a real
+duplicate, and compares undo and redo results with the API. To use installed
+Google Chrome instead of downloading Chromium, run `PLAYWRIGHT_CHANNEL=chrome npm test`.
+
+For the backend suite, return to the repository root and activate the Python environment:
+
 ```bash
 python -m unittest discover -s tests -v
 ```
@@ -160,11 +199,11 @@ The suite covers the supplied PAYE examples, tax band boundaries, cleaning, data
 
 ## With more time
 
-I'd add a review workflow for salary conflicts and gateway rejections, a worker to resume deferred batches automatically, and authentication and access controls for deployment with real payroll data.
+I'd add record versions to prevent one user's undo from overwriting another user's edit. For larger datasets I'd move filtering and pagination to the API. A deployment handling real payroll data would also need authentication and access controls.
 
 ## How I worked
 
-I worked through the assessment in stages and verified each part locally. I ran the test suite, exercised the API with curl, and checked the sample import counts, exception rows, and gateway receipts. I used Codex to help interpret the brief, write parts of the implementation and tests, and debug issues along the way.
+I used Codex to help interpret the brief, implement the backend and React workspace, write tests and debug issues. I exercised the API with curl and checked the sample import counts, exceptions and gateway receipts. The frontend uses Lucide for icons and Playwright for browser checks.
 
 ## References
 

@@ -1,5 +1,6 @@
 import io
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -23,7 +24,7 @@ class StorageTests(unittest.TestCase):
             return self.store.ingest(stream, sample.name)
 
     def query(self, sql):
-        with sqlite3.connect(self.database) as connection:
+        with closing(sqlite3.connect(self.database)) as connection, connection:
             return connection.execute(sql).fetchall()
 
     def assert_reconciles(self, run):
@@ -57,7 +58,7 @@ class StorageTests(unittest.TestCase):
 
     def test_database_uniqueness_constraint_protects_pin_and_period(self):
         self.store.ingest(make_csv([row()]), "first.csv")
-        with sqlite3.connect(self.database) as connection:
+        with closing(sqlite3.connect(self.database)) as connection, connection:
             with self.assertRaises(sqlite3.IntegrityError):
                 connection.execute(
                     "INSERT INTO payroll_records (kra_pin, period, employee_id, full_name, department, payment_date, "

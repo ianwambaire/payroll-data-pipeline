@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import threading
 import unittest
@@ -68,7 +69,7 @@ class GatewayIntegrationTests(unittest.TestCase):
     def test_gateway_record_rejection_is_saved_with_receipt(self):
         run = self.store.ingest(make_csv([row()]), "one.csv")
         # Inject bad stored PAYE solely to exercise the gateway's rejection path.
-        with sqlite3.connect(self.database) as connection:
+        with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute("UPDATE payroll_records SET paye = '-1'")
         batch = SubmissionService(self.store, self.gateway_url).submit_run(run["id"])["batches"][0]
         self.assertEqual(batch["state"], "complete")
