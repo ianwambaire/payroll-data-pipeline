@@ -7,6 +7,8 @@ import {
 } from 'lucide-react'
 import { fetchRecords, fetchTotals, uploadPayroll } from './api'
 import type { ImportRun, PayrollRecord } from './api'
+import { CommandPalette, useCommandPalette } from './CommandPalette'
+import type { Command } from './CommandPalette'
 import { Section } from './Section'
 import { RecordForm } from './RecordForm'
 import { usePayrollMutations } from './usePayrollMutations'
@@ -133,6 +135,19 @@ function App({ initialRecords, initialTotals }: {
   const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
 
   const busy = loading || uploading || pending
+  const palette = useCommandPalette(!!(selected || form || deleting || importing))
+  const commands: Command[] = [
+    { label: 'Show all records', keywords: 'clear filters', run: () => {
+      setQuery(''); setPeriod('all'); chooseFilter('all')
+    } },
+    { label: 'Show records needing review', keywords: 'conflicts', run: () => chooseFilter('conflict') },
+    { label: 'Show ready records', run: () => chooseFilter('ready') },
+  ]
+  if (!busy) commands.unshift(
+    { label: 'Add record', keywords: 'create new payroll', run: () => setForm({}) },
+    { label: 'Import CSV', keywords: 'upload payroll', run: () => { setImporting(true); setUploadError('') } },
+    { label: 'Refresh records', keywords: 'reload', run: refresh },
+  )
 
   function chooseFilter(value: Filter) { setFilter(value); setPage(1) }
 
@@ -163,7 +178,7 @@ function App({ initialRecords, initialTotals }: {
       <div className="sidebar-footer"><small>Payroll management · 2026</small></div>
     </aside>
     <main className="main">
-      <header className="topbar"><span className="breadcrumb">Workspace <span>/</span> <strong>Payroll records</strong></span><button className="icon-button refresh-button" aria-label="Refresh records" onClick={() => void refresh()} disabled={busy}><RefreshCw size={19} /></button></header>
+      <header className="topbar"><span className="breadcrumb">Workspace <span>/</span> <strong>Payroll records</strong></span><div className="top-actions"><button className="command-trigger" aria-label="Open command palette" aria-keyshortcuts="Meta+k Control+k" onClick={palette.show}><Search size={16} /><span>Commands</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button><button className="icon-button refresh-button" aria-label="Refresh records" onClick={() => void refresh()} disabled={busy}><RefreshCw size={19} /></button></div></header>
       <div className="content">
         <section className="page-heading"><div><div className="heading-kicker">PAYE · 2026</div><h1>Payroll records</h1><p>Review monthly payroll, PAYE calculations and records that need attention.</p></div><div className="heading-actions"><button className="button secondary" disabled={busy} onClick={() => { setImporting(true); setUploadError('') }}><Upload size={17} /> Import CSV</button><button className="button primary" disabled={busy} onClick={() => setForm({})}><Plus size={19} /> Add record</button></div></section>
         {message && <div className={`notice ${message.error ? 'notice-error' : ''}`} role={message.error ? 'alert' : 'status'}>{message.error ? <CircleAlert size={20} /> : <CheckCircle2 size={20} />}<div><strong>{message.text}</strong></div><button className="icon-button" aria-label="Dismiss message" onClick={dismissMessage}><X size={18} /></button></div>}
@@ -194,6 +209,7 @@ function App({ initialRecords, initialTotals }: {
         <footer className="footer">Amounts in Kenyan shillings (KES) <span>•</span> Assessment payroll rules</footer>
       </div>
     </main>
+    {palette.open && <CommandPalette commands={commands} close={palette.close} />}
     {selected && <RecordDetails record={selected} busy={busy} onClose={() => setSelected(null)} onEdit={() => { setForm({ record: selected }); setSelected(null) }} onDelete={() => { setDeleting(selected); setSelected(null) }} />}
     {form && <Modal title={form.record ? 'Edit payroll record' : 'Add payroll record'} onClose={() => setForm(null)}>
       <RecordForm record={form.record} onCancel={() => setForm(null)} onSave={data => {

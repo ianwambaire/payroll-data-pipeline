@@ -73,6 +73,18 @@ and reload. Search the records while the totals show an error. Unblock the URL
 and select **Retry totals**. The search stays in place. Repeat with
 `/api/payroll-records` to see the totals remain visible.
 
+### Command palette
+
+Press **Cmd+K** or **Ctrl+K**, or select **Commands** in the toolbar. Type
+`create` to find **Add record**, or `conflicts` to find records needing review.
+Use the arrow keys to move through matches, Enter to run a command, and Esc
+to dismiss the palette. The shortcut pauses while another dialog is open.
+
+The custom `useCommandPalette` hook registers the shortcut and removes its
+listener on cleanup. A React portal mounts the native dialog under the document
+body. The dialog keeps focus inside while open, and the search field uses
+`aria-activedescendant` to identify the selected command.
+
 ## Run the sample
 
 Start the API in the activated environment. Use a new database filename if you want to repeat the demonstration from scratch.
