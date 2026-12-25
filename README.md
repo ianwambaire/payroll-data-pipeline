@@ -85,6 +85,20 @@ listener on cleanup. A React portal mounts the native dialog under the document
 body. The dialog keeps focus inside while open, and the search field uses
 `aria-activedescendant` to identify the selected command.
 
+### Undo and redo
+
+Use the curved arrows in the toolbar or search for **Undo last change** and
+**Redo last change** in the command palette. The workspace remembers the last
+five successful edits and deletions. A new edit or deletion clears redo history.
+Reloading the page, refreshing records or importing a CSV resets both stacks.
+
+The reducer moves an action between stacks only after the API confirms it.
+Undoing an edit sends its previous values with PUT, and redoing it sends the
+saved values again. Undoing a deletion calls the restore endpoint, preserving
+the record ID. Redo sends DELETE. A failed request rolls back the preview and
+leaves the action available to retry. History belongs to the current browser
+session. The API does not detect concurrent edits from another browser.
+
 ## Run the sample
 
 Start the API in the activated environment. Use a new database filename if you want to repeat the demonstration from scratch.

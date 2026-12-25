@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, ChevronDown,
   CircleAlert, ClipboardList, FileSpreadsheet, FolderOpen, LayoutList, LockKeyhole, Pencil, Plus, RefreshCw, Trash2,
-  Search, Upload, Users, Wallet, X,
+  Redo2, Search, Undo2, Upload, Users, Wallet, X,
 } from 'lucide-react'
 import { fetchRecords, fetchTotals, uploadPayroll } from './api'
 import type { ImportRun, PayrollRecord } from './api'
@@ -83,7 +83,7 @@ function App({ initialRecords, initialTotals }: {
   const [recordsRequest, setRecordsRequest] = useState(initialRecords)
   const [loading, setLoading] = useState(true)
   function refreshTotals() { setTotalsRequest(fetchTotals()) }
-  const { visibleRecords, mutate, pending, message, dismissMessage } = usePayrollMutations(records, setRecords, refreshTotals)
+  const { visibleRecords, mutate, pending, message, dismissMessage, undo, redo, canUndo, canRedo, resetHistory } = usePayrollMutations(records, setRecords, refreshTotals)
   const [form, setForm] = useState<{ record?: PayrollRecord } | null>(null)
   const [deleting, setDeleting] = useState<PayrollRecord | null>(null)
   const [query, setQuery] = useState('')
@@ -100,6 +100,7 @@ function App({ initialRecords, initialTotals }: {
   const [descending, setDescending] = useState(false)
 
   function refreshRecords() {
+    resetHistory()
     setLoading(true)
     setRecordsRequest(fetchRecords())
   }
@@ -143,6 +144,8 @@ function App({ initialRecords, initialTotals }: {
     { label: 'Show records needing review', keywords: 'conflicts', run: () => chooseFilter('conflict') },
     { label: 'Show ready records', run: () => chooseFilter('ready') },
   ]
+  if (!busy && canUndo) commands.push({ label: 'Undo last change', run: undo })
+  if (!busy && canRedo) commands.push({ label: 'Redo last change', run: redo })
   if (!busy) commands.unshift(
     { label: 'Add record', keywords: 'create new payroll', run: () => setForm({}) },
     { label: 'Import CSV', keywords: 'upload payroll', run: () => { setImporting(true); setUploadError('') } },
@@ -178,7 +181,9 @@ function App({ initialRecords, initialTotals }: {
       <div className="sidebar-footer"><small>Payroll management · 2026</small></div>
     </aside>
     <main className="main">
-      <header className="topbar"><span className="breadcrumb">Workspace <span>/</span> <strong>Payroll records</strong></span><div className="top-actions"><button className="command-trigger" aria-label="Open command palette" aria-keyshortcuts="Meta+k Control+k" onClick={palette.show}><Search size={16} /><span>Commands</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button><button className="icon-button refresh-button" aria-label="Refresh records" onClick={() => void refresh()} disabled={busy}><RefreshCw size={19} /></button></div></header>
+      <header className="topbar"><span className="breadcrumb">Workspace <span>/</span> <strong>Payroll records</strong></span><div className="top-actions">
+        <button className="icon-button" aria-label="Undo last change" title="Undo last change" disabled={busy || !canUndo} onClick={undo}><Undo2 size={18} /></button>
+        <button className="icon-button" aria-label="Redo last change" title="Redo last change" disabled={busy || !canRedo} onClick={redo}><Redo2 size={18} /></button><button className="command-trigger" aria-label="Open command palette" aria-keyshortcuts="Meta+k Control+k" onClick={palette.show}><Search size={16} /><span>Commands</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button><button className="icon-button refresh-button" aria-label="Refresh records" onClick={() => void refresh()} disabled={busy}><RefreshCw size={19} /></button></div></header>
       <div className="content">
         <section className="page-heading"><div><div className="heading-kicker">PAYE · 2026</div><h1>Payroll records</h1><p>Review monthly payroll, PAYE calculations and records that need attention.</p></div><div className="heading-actions"><button className="button secondary" disabled={busy} onClick={() => { setImporting(true); setUploadError('') }}><Upload size={17} /> Import CSV</button><button className="button primary" disabled={busy} onClick={() => setForm({})}><Plus size={19} /> Add record</button></div></section>
         {message && <div className={`notice ${message.error ? 'notice-error' : ''}`} role={message.error ? 'alert' : 'status'}>{message.error ? <CircleAlert size={20} /> : <CheckCircle2 size={20} />}<div><strong>{message.text}</strong></div><button className="icon-button" aria-label="Dismiss message" onClick={dismissMessage}><X size={18} /></button></div>}
