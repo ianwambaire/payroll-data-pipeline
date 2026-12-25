@@ -44,6 +44,7 @@ The stage-two API extends the original routes with:
 
 | Method and path | Purpose |
 | --- | --- |
+| `GET /payroll-totals` | Count active records, unique PINs and flagged records, and sum ready PAYE |
 | `GET /payroll-records` | List active records |
 | `GET /payroll-records/{id}` | View a record |
 | `POST /payroll-records` | Create a manual entry and calculate its PAYE |
@@ -61,6 +62,16 @@ the HTTP request. PAYE is calculated by the backend; a pending salary displays
 “Calculating…” until confirmed. Failed requests discard the optimistic change
 and show a message. For example, adding a second record with the same PIN and
 month produces a real HTTP 409 and rolls back the preview.
+
+The totals and records list load independently. Each section reads its request
+with React 19's `use()` inside Suspense. A pending request shows a skeleton.
+If it fails, the section's error boundary offers a retry that starts a fresh
+request for that section. Successful edits, creates and deletes refresh totals.
+
+To demonstrate recovery, block `/api/payroll-totals` in browser developer tools
+and reload. Search the records while the totals show an error. Unblock the URL
+and select **Retry totals**. The search stays in place. Repeat with
+`/api/payroll-records` to see the totals remain visible.
 
 ## Run the sample
 

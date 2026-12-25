@@ -17,7 +17,7 @@ function preview(records: VisibleRecord[], action: Mutation): VisibleRecord[] {
     first_run_id: 0, first_line_number: 0, pending: true }, ...records]
 }
 
-export function usePayrollMutations(records: PayrollRecord[], setRecords: Dispatch<SetStateAction<PayrollRecord[]>>) {
+export function usePayrollMutations(records: PayrollRecord[], setRecords: Dispatch<SetStateAction<PayrollRecord[]>>, onSaved: () => void) {
   const [visibleRecords, applyOptimistic] = useOptimistic<VisibleRecord[], Mutation>(records, preview)
   const [pending, begin] = useTransition()
   const busy = useRef(false)
@@ -38,6 +38,7 @@ export function usePayrollMutations(records: PayrollRecord[], setRecords: Dispat
           startTransition(() => setRecords(current => action.type === 'create' ? [saved, ...current]
             : current.map(record => record.id === saved.id ? saved : record)))
         }
+        onSaved()
         setMessage({ text: action.type === 'create' ? 'Payroll record created.' : action.type === 'edit' ? 'Payroll record updated.' : 'Payroll record deleted.', error: false })
       } catch (error) {
         // Leaving the confirmed state untouched makes useOptimistic discard its preview.

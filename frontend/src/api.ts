@@ -57,3 +57,6 @@ export function uploadPayroll(file: File) {
   data.append('file', file)
   return request<ImportRun>('/runs', { method: 'POST', body: data })
 }
+
+export type Totals = { employees: number; paye: string; review: number; records: number }
+export const fetchTotals = () => request<Totals>('/payroll-totals')

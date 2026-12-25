@@ -90,6 +90,10 @@ def create_app(database: str | Path | None = None, *, max_upload_bytes: int = MA
             raise HTTPException(status_code=422, detail=str(error)) from error
         return {"kra_pin": normalized, "months": request.app.state.store.employee_summary(normalized)}
 
+    @app.get("/payroll-totals")
+    def payroll_totals(request: Request):
+        return request.app.state.store.payroll_totals()
+
     @app.get("/payroll-records", response_model=list[PayrollRecord])
     def list_payroll_records(request: Request):
         return request.app.state.store.list_payroll_records()

@@ -3,6 +3,7 @@
 from contextlib import closing
 from dataclasses import asdict
 from datetime import date
+from decimal import Decimal
 
 from payroll.cleaning import COLUMNS, CleanRow, SourceRow, normalize_period, normalize_pin, normalize_salary
 from payroll.submission_store import SubmissionStore
@@ -47,6 +48,19 @@ class RecordStore(SubmissionStore):
             sql += " AND p.id = ?"
             parameters = (record_id,)
         return connection.execute(sql + " ORDER BY p.full_name, p.kra_pin, p.period", parameters)
+
+    def payroll_totals(self):
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT kra_pin, status, paye FROM payroll_records WHERE deleted_at IS NULL"
+            ).fetchall()
+        return {
+            "records": len(rows),
+            "employees": len({row["kra_pin"] for row in rows}),
+            "review": sum(row["status"] == "conflict" for row in rows),
+            "paye": str(sum((Decimal(row["paye"]) for row in rows if row["status"] == "ready"),
+                            Decimal("0.00"))),
+        }
 
     def list_payroll_records(self):
         with closing(self._connect()) as connection:

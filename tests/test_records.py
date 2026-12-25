@@ -77,6 +77,19 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(response.json()["conflicts"], 1)
         self.assertEqual(self.client.get("/payroll-records").json(), [])
 
+    def test_totals_count_unique_employees_and_exclude_conflicted_paye(self):
+        self.create()
+        second = self.create(period="2026-09").json()
+        self.assertEqual(self.client.get("/payroll-totals").json(), {
+            "records": 2, "employees": 1, "review": 0, "paye": "1462.50",
+        })
+        self.client.delete(f"/payroll-records/{second['id']}")
+        csv = make_csv([row("31000")]).getvalue()
+        self.client.post("/runs", files={"file": ("changed.csv", csv.encode(), "text/csv")})
+        self.assertEqual(self.client.get("/payroll-totals").json(), {
+            "records": 1, "employees": 1, "review": 1, "paye": "0.00",
+        })
+
     def test_missing_record_returns_404(self):
         self.assertEqual(self.client.get("/payroll-records/999").status_code, 404)
         self.assertEqual(self.client.put("/payroll-records/999", json=self.data).status_code, 404)

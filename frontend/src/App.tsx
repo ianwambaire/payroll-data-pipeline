@@ -1,12 +1,13 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { use, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, ChevronDown,
   CircleAlert, ClipboardList, FileSpreadsheet, FolderOpen, LayoutList, LockKeyhole, Pencil, Plus, RefreshCw, Trash2,
   Search, Upload, Users, Wallet, X,
 } from 'lucide-react'
-import { fetchRecords, uploadPayroll } from './api'
+import { fetchRecords, fetchTotals, uploadPayroll } from './api'
 import type { ImportRun, PayrollRecord } from './api'
+import { Section } from './Section'
 import { RecordForm } from './RecordForm'
 import { usePayrollMutations } from './usePayrollMutations'
 
@@ -53,13 +54,36 @@ function Status({ status }: { status: PayrollRecord['status'] }) {
   return <span className={`status ${status}`}><span className="status-dot" />{status === 'ready' ? 'Ready' : 'Needs review'}</span>
 }
 
-function App() {
+function Metrics({ request, chooseFilter }: {
+  request: ReturnType<typeof fetchTotals>; chooseFilter: (filter: Filter) => void
+}) {
+  const totals = use(request)
+  return (
+        <section className="metrics" aria-label="Payroll totals">
+          <div className="metric metric-feature"><span className="metric-label"><Wallet size={18} /> Total PAYE</span><strong>{<><small>KES</small> {money(totals.paye)}</>}</strong><span>Ready payroll records</span></div>
+          <div className="metric"><span className="metric-label"><ClipboardList size={18} /> Payroll records</span><strong>{totals.records.toLocaleString()}</strong><span>Across all pay periods</span></div>
+          <div className="metric"><span className="metric-label"><Users size={18} /> Employees</span><strong>{totals.employees.toLocaleString()}</strong><span>Unique taxpayer PINs</span></div>
+          <button className="metric review-metric" onClick={() => chooseFilter('conflict')}><span className="metric-label"><CircleAlert size={18} /> Needs review <ArrowUpRight size={16} className="metric-arrow" /></span><strong>{totals.review.toLocaleString()}</strong><span>Flagged salary records</span></button>
+        </section>
+  )
+}
+
+function Records({ request, children }: { request: ReturnType<typeof fetchRecords>; children: ReactNode }) {
+  use(request)
+  return children
+}
+
+function App({ initialRecords, initialTotals }: {
+  initialRecords: ReturnType<typeof fetchRecords>; initialTotals: ReturnType<typeof fetchTotals>
+}) {
   const [records, setRecords] = useState<PayrollRecord[]>([])
-  const { visibleRecords, mutate, pending, message, dismissMessage } = usePayrollMutations(records, setRecords)
+  const [totalsRequest, setTotalsRequest] = useState(initialTotals)
+  const [recordsRequest, setRecordsRequest] = useState(initialRecords)
+  const [loading, setLoading] = useState(true)
+  function refreshTotals() { setTotalsRequest(fetchTotals()) }
+  const { visibleRecords, mutate, pending, message, dismissMessage } = usePayrollMutations(records, setRecords, refreshTotals)
   const [form, setForm] = useState<{ record?: PayrollRecord } | null>(null)
   const [deleting, setDeleting] = useState<PayrollRecord | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
   const [filter, setFilter] = useState<Filter>('all')
@@ -73,21 +97,29 @@ function App() {
   const [run, setRun] = useState<ImportRun | null>(null)
   const [descending, setDescending] = useState(false)
 
-  async function refresh() {
+  function refreshRecords() {
     setLoading(true)
-    setError('')
-    try { setRecords(await fetchRecords()) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load payroll records') }
-    finally { setLoading(false) }
+    setRecordsRequest(fetchRecords())
   }
 
-  useEffect(() => { void refresh() }, [])
+  function refresh() {
+    refreshRecords()
+    refreshTotals()
+  }
 
-  const totals = useMemo(() => ({
-    employees: new Set(visibleRecords.map(record => record.kra_pin)).size,
-    paye: visibleRecords.filter(record => record.status === 'ready' && !record.pending).reduce((total, record) => total + Number(record.paye), 0),
-    review: visibleRecords.filter(record => record.status === 'conflict').length,
-  }), [visibleRecords])
+  useEffect(() => {
+    let active = true
+    recordsRequest.then(data => {
+      if (active) {
+        setRecords(data)
+        setLoading(false)
+      }
+    }, () => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [recordsRequest])
+
   const periods = useMemo(() => Array.from(new Set(visibleRecords.map(record => record.period))).sort().reverse(), [visibleRecords])
   const filtered = useMemo(() => {
     const term = deferredQuery.trim().toLowerCase()
@@ -113,7 +145,7 @@ function App() {
       setRun(result)
       setImporting(false)
       setFile(null)
-      await refresh()
+      refresh()
     } catch (cause) {
       setUploadError(cause instanceof Error ? cause.message : 'Upload failed')
     } finally { setUploading(false) }
@@ -125,24 +157,23 @@ function App() {
       <div className="side-label">Workspace</div>
       <nav aria-label="Workspace">
         <button className={`side-link ${filter !== 'conflict' ? 'active' : ''}`} onClick={() => { chooseFilter('all'); setPeriod('all'); setQuery('') }}><LayoutList size={19} /> Payroll records</button>
-        <button className={`side-link ${filter === 'conflict' ? 'active' : ''}`} onClick={() => chooseFilter('conflict')}><CircleAlert size={18} /> Needs review {totals.review > 0 && <span className="side-count">{totals.review}</span>}</button>
+        <button className={`side-link ${filter === 'conflict' ? 'active' : ''}`} onClick={() => chooseFilter('conflict')}><CircleAlert size={18} /> Needs review</button>
         <button className="side-link" aria-label="Import payroll" disabled={busy} onClick={() => { setImporting(true); setUploadError('') }}><Upload size={18} /> Import payroll</button>
       </nav>
-      <div className="sidebar-footer"><div className="connection"><span className={`connection-dot ${error ? 'offline' : ''}`} />{loading ? 'Connecting' : error ? 'API unavailable' : 'Connected to API'}</div><small>Payroll management · 2026</small></div>
+      <div className="sidebar-footer"><small>Payroll management · 2026</small></div>
     </aside>
     <main className="main">
       <header className="topbar"><span className="breadcrumb">Workspace <span>/</span> <strong>Payroll records</strong></span><button className="icon-button refresh-button" aria-label="Refresh records" onClick={() => void refresh()} disabled={busy}><RefreshCw size={19} /></button></header>
       <div className="content">
-        <section className="page-heading"><div><div className="heading-kicker">PAYE · 2026</div><h1>Payroll records</h1><p>Review monthly payroll, PAYE calculations and records that need attention.</p></div><div className="heading-actions"><button className="button secondary" disabled={busy} onClick={() => { setImporting(true); setUploadError('') }}><Upload size={17} /> Import CSV</button><button className="button primary" disabled={busy || !!error} onClick={() => setForm({})}><Plus size={19} /> Add record</button></div></section>
+        <section className="page-heading"><div><div className="heading-kicker">PAYE · 2026</div><h1>Payroll records</h1><p>Review monthly payroll, PAYE calculations and records that need attention.</p></div><div className="heading-actions"><button className="button secondary" disabled={busy} onClick={() => { setImporting(true); setUploadError('') }}><Upload size={17} /> Import CSV</button><button className="button primary" disabled={busy} onClick={() => setForm({})}><Plus size={19} /> Add record</button></div></section>
         {message && <div className={`notice ${message.error ? 'notice-error' : ''}`} role={message.error ? 'alert' : 'status'}>{message.error ? <CircleAlert size={20} /> : <CheckCircle2 size={20} />}<div><strong>{message.text}</strong></div><button className="icon-button" aria-label="Dismiss message" onClick={dismissMessage}><X size={18} /></button></div>}
         {pending && <p className="mutation-status" role="status">Saving change…</p>}
         {run && <div className="notice" role="status"><CheckCircle2 size={20} /><div><strong>{run.filename} imported</strong><p>{run.loaded} loaded · {run.already_present} already present · {run.rejected} rejected · {run.duplicates_dropped} duplicates · {run.conflicts} conflicts</p></div><button className="icon-button" aria-label="Dismiss import result" onClick={() => setRun(null)}><X size={18} /></button></div>}
-        <section className="metrics" aria-label="Payroll totals">
-          <div className="metric metric-feature"><span className="metric-label"><Wallet size={18} /> Total PAYE</span><strong>{loading || pending ? '—' : <><small>KES</small> {money(totals.paye)}</>}</strong><span>Ready payroll records</span></div>
-          <div className="metric"><span className="metric-label"><ClipboardList size={18} /> Payroll records</span><strong>{loading ? '—' : visibleRecords.length.toLocaleString()}</strong><span>Across all pay periods</span></div>
-          <div className="metric"><span className="metric-label"><Users size={18} /> Employees</span><strong>{loading ? '—' : totals.employees.toLocaleString()}</strong><span>Unique taxpayer PINs</span></div>
-          <button className="metric review-metric" onClick={() => chooseFilter('conflict')}><span className="metric-label"><CircleAlert size={18} /> Needs review <ArrowUpRight size={16} className="metric-arrow" /></span><strong>{loading ? '—' : totals.review.toLocaleString()}</strong><span>Flagged salary records</span></button>
-        </section>
+        <Section request={totalsRequest} name="totals" retry={refreshTotals}>
+          <Metrics request={totalsRequest} chooseFilter={chooseFilter} />
+        </Section>
+        <Section request={recordsRequest} name="records" retry={refreshRecords}>
+          <Records request={recordsRequest}>
         <section className="records-panel" aria-labelledby="records-heading">
           <div className="panel-heading"><div><h2 id="records-heading">All payroll records</h2><p>Browse saved employee returns by pay period.</p></div><span className="record-count">{visibleRecords.length} records</span></div>
           <div className="toolbar"><div className="tabs" aria-label="Filter status">
@@ -151,15 +182,15 @@ function App() {
             )}
           </div><div className="filters"><label className="search"><Search size={17} /><input aria-label="Search payroll records" placeholder="Search name or PIN" value={query} onChange={event => { setQuery(event.target.value); setPage(1) }} />{query && <button className="icon-button" aria-label="Clear search" onClick={() => setQuery('')}><X size={15} /></button>}</label>
           <label className="period-filter"><select aria-label="Pay period" value={period} onChange={event => { setPeriod(event.target.value); setPage(1) }}><option value="all">All periods</option>{periods.map(value => <option key={value} value={value}>{periodLabel(value)}</option>)}</select><ChevronDown size={15} /></label></div></div>
-          {error ? <div className="empty-state" role="alert"><CircleAlert size={29} /><h3>Unable to load records</h3><p>{error}. Check that the API is running on port 8000.</p><button className="button secondary" onClick={() => void refresh()}><RefreshCw size={16} /> Retry</button></div>
-          : loading ? <div className="skeleton-rows" role="status" aria-label="Loading payroll records">{Array.from({ length: 7 }, (_, index) => <div key={index}><span /><span /><span /></div>)}</div>
-          : visible.length === 0 ? <div className="empty-state"><FolderOpen size={34} /><h3>{records.length ? 'No matching records' : 'No payroll records yet'}</h3><p>{records.length ? 'Try a different search or pay period.' : 'Import a payroll CSV to start reviewing monthly returns.'}</p><button className="button secondary" onClick={() => records.length ? (setQuery(''), setPeriod('all'), chooseFilter('all')) : setImporting(true)}>{records.length ? 'Clear filters' : 'Import payroll'}</button></div>
+          {visible.length === 0 ? <div className="empty-state"><FolderOpen size={34} /><h3>{records.length ? 'No matching records' : 'No payroll records yet'}</h3><p>{records.length ? 'Try a different search or pay period.' : 'Import a payroll CSV to start reviewing monthly returns.'}</p><button className="button secondary" onClick={() => records.length ? (setQuery(''), setPeriod('all'), chooseFilter('all')) : setImporting(true)}>{records.length ? 'Clear filters' : 'Import payroll'}</button></div>
           : <div className="table-wrap" aria-busy={query !== deferredQuery}>
             <table><thead><tr><th><button className="sort-button" onClick={() => setDescending(value => !value)}>Employee <ArrowDownUp size={13} /></button></th><th>Pay period</th><th className="number">Gross salary</th><th className="number">PAYE</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{visible.map(record => <tr key={record.id}><td><div className="employee"><span className="avatar">{initials(record.full_name)}</span><div><strong>{record.full_name}</strong><small>{record.kra_pin} · {record.department || 'Unassigned'}</small></div></div></td><td data-label="Pay period">{periodLabel(record.period)}</td><td data-label="Gross salary" className="number">{money(record.gross_salary)}</td><td data-label="PAYE" className="number paye">{record.pending ? 'Calculating…' : money(record.paye)}</td><td>{record.pending ? <span className="status pending-status">Saving…</span> : record.reserved ? <span className="status reserved-status"><LockKeyhole size={12} /> Reserved</span> : <Status status={record.status} />}</td><td><button className="icon-button row-action" aria-label={`View ${record.full_name}, ${record.period}`} disabled={busy || record.pending} onClick={() => setSelected(record)}><ArrowRight size={18} /></button></td></tr>)}</tbody></table>
           </div>}
-          {!loading && !error && filtered.length > 0 && <footer className="table-footer"><span>Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} of {filtered.length} records</span><div className="pagination"><button aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ArrowLeft size={17} /></button><span>{currentPage} / {totalPages}</span><button aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}><ArrowRight size={17} /></button></div></footer>}
+          {!loading && filtered.length > 0 && <footer className="table-footer"><span>Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} of {filtered.length} records</span><div className="pagination"><button aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ArrowLeft size={17} /></button><span>{currentPage} / {totalPages}</span><button aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}><ArrowRight size={17} /></button></div></footer>}
         </section>
+          </Records>
+        </Section>
         <footer className="footer">Amounts in Kenyan shillings (KES) <span>•</span> Assessment payroll rules</footer>
       </div>
     </main>
