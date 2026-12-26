@@ -2,6 +2,23 @@
 
 The React 19 and TypeScript workspace lets users search, view, create, edit and delete monthly payroll records. The FastAPI backend cleans CSV imports, calculates PAYE and stores the results in SQLite. It also supports batch submission to the supplied mock gateway. All sample data is fictional and the calculator uses the assessment rates.
 
+## Public demo
+
+[Open the live payroll demo](https://ian-payroll-demo.9mz440rkbzc68.us-east-1.cs.amazonlightsail.com/)
+
+Search for `Employee 5000` and open the record to review its PAYE breakdown.
+Use fictional data only. Visitors share changes, and the database resets to
+5,000 fictional records on restart. Gateway submission is disabled in the demo.
+
+AWS Lightsail runs a single Docker container. The Dockerfile builds React and
+starts `python -m payroll.demo`, which serves the workspace and its API under
+`/api` on the same host.
+
+To preview this version locally after installing the dependencies below, run
+`npm --prefix frontend ci`, then `VITE_PUBLIC_DEMO=true npm --prefix frontend run build`
+and `python -m payroll.demo`. Open http://localhost:8000 and search for
+`Employee 5000`. Stop the server with Ctrl+C.
+
 ## Setup
 
 Use Python 3.11 or newer and Node.js 22 with npm. From the repository root, create a virtual environment and install the dependencies:
